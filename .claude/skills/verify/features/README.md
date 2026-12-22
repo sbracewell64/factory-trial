@@ -17,7 +17,7 @@ This directory is the maintained source for verifying what a user of trial can s
 
 ## Proof and skip reporting
 
-- CLI proof is the transcript: command, exit code, stdout, stderr and verdict.
+- CLI proof is the transcript: the drive command with its assertions, the trial command, exit code, stdout, stderr and verdict.
 - Record the feature file and entry point with every transcript.
 - Report an entry point you could not drive with the command you tried and the unmet precondition. Never count a different entry point as the skipped one.
 

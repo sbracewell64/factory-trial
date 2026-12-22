@@ -56,12 +56,16 @@ def doctor(a):
     checks = [
         ("repo is trial", os.path.isfile(os.path.join(s["repo"], "trial", "__main__.py"))),
         ("python3 unchanged", python_version(s["python"]) == s["python_version"]),
-        ("head unchanged", git_head() == s["head"]),
+        ("head unchanged", s["head"] is not None and git_head() == s["head"]),
         ("evidence writable", os.access(s["evidence"], os.W_OK)),
     ]
-    r = subprocess.run([s["python"], "-m", "trial", "--help"], cwd=s["repo"], capture_output=True,
-                       text=True, timeout=TIMEOUT, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
-    checks.append(("trial --help answers", r.returncode == 0 and r.stdout.startswith("usage: trial")))
+    try:
+        r = subprocess.run([s["python"], "-m", "trial", "--help"], cwd=s["repo"], capture_output=True,
+                           text=True, timeout=TIMEOUT, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+        answers = r.returncode == 0 and r.stdout.startswith("usage: trial")
+    except subprocess.TimeoutExpired:
+        answers = False
+    checks.append(("trial --help answers", answers))
     for name, ok in checks:
         print(f"{'ok  ' if ok else 'FAIL'} {name}")
     sys.exit(0 if all(ok for _, ok in checks) else 1)
@@ -72,9 +76,14 @@ def drive(a, child):
         sys.exit(f"drive: label {a.label!r} must be a plain file name")
     s = load(a.run)
     cmd = [s["python"], "-m", "trial", *child]
-    r = subprocess.run(cmd, cwd=s["repo"], capture_output=True, text=True, timeout=TIMEOUT,
-                       env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
     failed = []
+    try:
+        r = subprocess.run(cmd, cwd=s["repo"], capture_output=True, text=True, timeout=TIMEOUT,
+                           env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+    except subprocess.TimeoutExpired as e:
+        r = subprocess.CompletedProcess(cmd, None, (e.stdout or b"").decode(errors="replace"),
+                                        (e.stderr or b"").decode(errors="replace"))
+        failed.append(f"no exit within {TIMEOUT} s; killed")
     if a.exit is not None and r.returncode != a.exit:
         failed.append(f"exit {r.returncode} != {a.exit}")
     if a.stdout is not None and r.stdout != a.stdout.replace("\\n", "\n"):
@@ -88,7 +97,8 @@ def drive(a, child):
         if text not in r.stderr:
             failed.append(f"stderr lacks {text!r}")
     verdict = "PASS" if not failed else "FAIL: " + "; ".join(failed)
-    transcript = (f"$ cd {s['repo']} && python3 -m trial {shlex.join(child)}\n"
+    transcript = (f"$ python3 {shlex.join(sys.argv)}\n"
+                  f"$ cd {s['repo']} && python3 -m trial {shlex.join(child)}\n"
                   f"head: {s['head']}\n{s['python_version']}\nexit: {r.returncode}\n"
                   f"--- stdout ---\n{r.stdout}--- stderr ---\n{r.stderr}--- verdict ---\n{verdict}\n")
     path = os.path.join(s["evidence"], f"{a.label}.txt")
